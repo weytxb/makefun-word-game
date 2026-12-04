@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ChainWordle — Wordle with a chain twist</title>
+<style>
+  :root{
+    --bg:#121213; --panel:#1e1e20; --tile-border:#3a3a3c; --tile-empty:#121213;
+    --key-bg:#818384; --text:#ffffff; --muted:#9a9a9e;
+    --correct:#538d4e; --present:#b59f3b; --absent:#3a3a3c;
+    --accent:#f5c518; --accent-dark:#c9a227;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh; display:flex; flex-direction:column; align-items:center;
+    padding:12px 10px 24px; user-select:none; -webkit-user-select:none;
+  }
+  header{text-align:center; margin:6px 0 2px;}
+  h1{font-size:34px; letter-spacing:2px; font-weight:800;}
+  h1 .chain{color:var(--accent);}
+  .tagline{color:var(--muted); font-size:14px; margin-top:2px;}
+  .stats{
+    display:flex; gap:18px; margin:10px 0 4px; font-size:13px; color:var(--muted);
+  }
+  .stats b{color:var(--text); font-size:16px; display:block; text-align:center;}
+  .stats span{display:block; text-align:center; font-size:11px; text-transform:uppercase; letter-spacing:1px;}
+  .rules{
+    background:var(--panel); border:1px solid #2c2c2e; border-radius:10px;
+    padding:10px 14px; margin:8px 0 12px; max-width:480px; width:100%;
+    font-size:13.5px; line-height:1.55; color:#d7d7d9;
+  }
+  .rules b{color:#fff;}
+  .rules .sw{display:inline-block; width:14px; height:14px; border-radius:3px; vertical-align:-2px; margin:0 1px;}
+  .sw.g{background:var(--correct);} .sw.y{background:var(--present);} .sw.a{background:var(--absent);}
+  .chain-bar{
+    max-width:480px; width:100%; text-align:center; font-size:15px; font-weight:700;
+    padding:8px 10px; border-radius:8px; background:#26262a; border:1px dashed #4a4a4e;
+    margin-bottom:12px; min-height:38px; display:flex; align-items:center; justify-content:center; gap:6px;
+  }
+  .chain-bar .req{
+    display:inline-block; background:var(--accent); color:#111; border-radius:6px;
+    padding:1px 10px; font-size:18px; font-weight:800;
+  }
+  .chain-bar.free{border-style:solid; color:var(--accent);}
+  #board{display:grid; grid-template-rows:repeat(6,1fr); gap:5px; margin-bottom:14px;}
+  .row{display:grid; grid-template-columns:repeat(5,1fr); gap:5px;}
+  .tile{
+    width:56px; height:56px; border:2px solid var(--tile-border);
+    display:flex; align-items:center; justify-content:center;
+    font-size:30px; font-weight:800; text-transform:uppercase;
+    background:var(--tile-empty); border-radius:4px; position:relative;
+  }
+  .tile.filled{border-color:#565758; animation:pop .08s ease-in;}
+  .tile.pop{animation:pop .08s ease-in;}
+  .tile.locked{border-color:var(--accent);}
+  .tile.locked::after{
+    content:"💡"; position:absolute; top:-9px; right:-7px; font-size:11px;
+  }
+  @keyframes pop{0%{transform:scale(.85);}60%{transform:scale(1.08);}100%{transform:scale(1);}}
+  .tile.flip{animation:flip .55s ease forwards;}
+  .tile.correct{background:var(--correct); border-color:var(--correct);}
+  .tile.present{background:var(--present); border-color:var(--present);}
+  .tile.absent{background:var(--absent); border-color:var(--absent);}
+  @keyframes flip{
+    0%{transform:rotateX(0);}
+    50%{transform:rotateX(90deg);}
+    100%{transform:rotateX(0);}
+  }
+  .tile.shake{animation:shake .4s ease;}
+  @keyframes shake{
+    0%,100%{transform:translateX(0);} 20%{transform:translateX(-6px);}
+    40%{transform:translateX(6px);} 60%{transform:translateX(-4px);} 80%{transform:translateX(4px);}
+  }
+  .tile.win-bounce{animation:winbounce .6s ease;}
+  @keyframes winbounce{
+    0%,100%{transform:translateY(0);} 30%{transform:translateY(-14px);} 60%{transform:translateY(0);}
+  }
+  #toast{
+    position:fixed; top:14px; left:50%; transform:translateX(-50%) translateY(-8px);
+    background:#f8f8f8; color:#111; font-weight:700; font-size:15px;
+    padding:10px 18px; border-radius:8px; opacity:0; pointer-events:none;
+    transition:opacity .18s, transform .18s; z-index:50; max-width:92vw; text-align:center;
+    box-shadow:0 4px 18px rgba(0,0,0,.5);
+  }
+  #toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+  .controls{display:flex; gap:10px; margin-bottom:14px;}
+  .btn{
+    border:none; border-radius:8px; padding:10px 18px; font-size:15px; font-weight:700;
+    cursor:pointer; background:#2e2e31; color:#fff; transition:transform .06s, background .15s;
+  }
+  .btn:hover{background:#3d3d41;}
+  .btn:active{transform:scale(.96);}
+  .btn:disabled{opacity:.45; cursor:not-allowed;}
+  .btn.hint{background:var(--accent); color:#111;}
+  .btn.hint:hover{background:var(--accent-dark);}
+  .btn.primary{background:var(--correct);}
+  #keyboard{display:flex; flex-direction:column; gap:6px; align-items:center; width:100%; max-width:500px;}
+  .kb-row{display:flex; gap:5px; width:100%; justify-content:center;}
+  .key{
+    flex:1; max-width:46px; height:56px; border:none; border-radius:5px;
+    background:var(--key-bg); color:#fff; font-size:15px; font-weight:700;
+    cursor:pointer; display:flex; align-items:center; justify-content:center;
+    text-transform:uppercase; transition:transform .05s;
+  }
+  .key:active{transform:scale(.93);}
+  .key.wide{flex:1.6; max-width:70px; font-size:12px;}
+  .key.correct{background:var(--correct);}
+  .key.present{background:var(--present);}
+  .key.absent{background:#3a3a3c;}
+  #result{
+    display:none; max-width:480px; width:100%; text-align:center; margin-top:14px;
+    background:var(--panel); border:1px solid #2c2c2e; border-radius:10px; padding:14px;
+    font-size:16px; line-height:1.5;
+  }
+  #result.show{display:block;}
+  #result .big{font-size:22px; font-weight:800; margin-bottom:4px;}
+  #result .answer{font-size:20px; font-weight:800; letter-spacing:4px; color:var(--accent);}
+  footer{margin-top:18px; color:var(--muted); font-size:12px; text-align:center; line-height:1.6;}
+  footer a{color:var(--muted);}
+  #confetti{position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:40;}
+  .confetti-piece{
+    position:absolute; top:-12px; width:10px; height:14px; border-radius:2px;
+    animation:fall linear forwards;
+  }
+  @keyframes fall{
+    to{transform:translateY(105vh) rotate(720deg); opacity:.7;}
+  }
+  @media (max-width:420px){
+    .tile{width:50px; height:50px; font-size:26px;}
+    h1{font-size:28px;}
+    .key{height:52px; font-size:13px;}
+  }
+</style>
+</head>
+<body>
+<div id="confetti"></div>
+<div id="toast"></div>
+
+<header>
+  <h1>Chain<span class="chain">Wordle</span> ⛓️</h1>
+  <div class="tagline">Wordle, but every guess must chain to the last one.</div>
+</header>
+
+<div class="stats">
+  <div><b id="st-played">0</b><span>Played</span></div>
+  <div><b id="st-won">0</b><span>Won</span></div>
+  <div><b id="st-winpct">–</b><span>Win %</span></div>
+  <div><b id="st-streak">0</b><span>Streak</span></div>
+  <div><b id="st-best">0</b><span>Best</span></div>
+</div>
+
+<div class="rules">
+  🎯 Guess the 5-letter word in <b>6 tries</b>.<br>
+  <span class="sw g"></span> right letter, right spot &nbsp;
+  <span class="sw y"></span> in the word, wrong spot &nbsp;
+  <span class="sw a"></span> not in the word<br>
+  ⛓️ <b>Chain rule:</b> every guess must <b>start with the last letter</b> of your
+  previous guess. First guess is free. If no word starts with that letter, any word goes.<br>
+  💡 You get <b>2 hints</b> per game: a hint fills the next empty slot with the correct letter.<br>
+  🧠 <b>Strategy:</b> to win, the guess <i>before</i> your final one must end with the answer's first letter — steer the chain toward it!
+</div>
+
+<div class="chain-bar" id="chain-bar">First guess — any word!</div>
+
+<div id="board"></div>
+
+<div class="controls">
+  <button class="btn hint" id="btn-hint">💡 Hint (<span id="hint-count">2</span> left)</button>
+  <button class="btn primary" id="btn-new">↻ New game</button>
+</div>
+
+<div id="keyboard"></div>
+
+<div id="result"></div>
+
+<footer>
+  ChainWordle — a Wordle variant with a chain twist.<br>
+  Built for the make.fun bounty “Build a Word Game People Want to Play”.<br>
+  100% offline: no network, no accounts, no ads. Just words.
+</footer>
+
+<script>
+/*__WORD_LISTS__*/
+
+/* ---------- Pure game logic (no DOM) ---------- */
+
+// Standard two-pass Wordle colouring; handles duplicate letters correctly.
+function evaluateGuess(guess, answer){
+  const res = ["absent","absent","absent","absent","absent"];
+  const remaining = {};
+  for (let i = 0; i < 5; i++){
+    if (guess[i] === answer[i]) res[i] = "correct";
+    else remaining[answer[i]] = (remaining[answer[i]] || 0) + 1;
+  }
+  for (let i = 0; i < 5; i++){
+    if (res[i] === "correct") continue;
+    const ch = guess[i];
+    if (remaining[ch] > 0){ res[i] = "present"; remaining[ch]--; }
+  }
+  return res;
+}
+
+// Does any valid word start with this letter?
+function hasWordStartingWith(letter){
+  return START_LETTERS.has(letter);
+}
+
+function pickAnswer(previous){
+  let w;
+  do { w = ANSWERS[Math.floor(Math.random() * ANSWERS.length)]; }
+  while (w === previous && ANSWERS.length > 1);
+  return w;
+}
+
+/* ---------- DOM game ---------- */
+if (typeof document !== "undefined"){
+
+  const MAX_ROWS = 6, WORD_LEN = 5, MAX_HINTS = 2;
+  let answer = "", prevAnswer = null;
+  let row = 0, col = 0, gameOver = false, hintsLeft = MAX_HINTS;
+  let requiredStart = null; // letter the next guess must start with
+  let board = [];           // letters
+  let locked = [];          // hint-filled cells (cannot be deleted)
+  let revealed = [];        // colour results per row
+  const keyState = {};      // letter -> correct | present | absent (best wins)
+  let stats = loadStats();
+
+  const boardEl = document.getElementById("board");
+  const kbEl = document.getElementById("keyboard");
+  const toastEl = document.getElementById("toast");
+  const chainBar = document.getElementById("chain-bar");
+  const resultEl = document.getElementById("result");
+  const hintBtn = document.getElementById("btn-hint");
+  const hintCountEl = document.getElementById("hint-count");
+
+  const KB_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+
+  function loadStats(){
+    try{
+      const s = JSON.parse(localStorage.getItem("chainwordle-stats-v1") || "null");
+      if (s && typeof s.played === "number") return s;
+    }catch(e){}
+    return {played:0, wins:0, streak:0, best:0};
+  }
+  function saveStats(){ try{ localStorage.setItem("chainwordle-stats-v1", JSON.stringify(stats)); }catch(e){} }
+
+  function renderStats(){
+    document.getElementById("st-played").textContent = stats.played;
+    document.getElementById("st-won").textContent = stats.wins;
+    document.getElementById("st-winpct").textContent =
+      stats.played ? Math.round(100 * stats.wins / stats.played) + "%" : "–";
+    document.getElementById("st-streak").textContent = stats.streak;
+    document.getElementById("st-best").textContent = stats.best;
+  }
+
+  function buildBoard(){
+    boardEl.innerHTML = "";
+    board = []; locked = []; revealed = [];
+    for (let r = 0; r < MAX_ROWS; r++){
+      const rowEl = document.createElement("div");
+      rowEl.className = "row";
+      board.push(["","","","",""]);
+      locked.push([false,false,false,false,false]);
+      revealed.push([null,null,null,null,null]);
+      for (let c = 0; c < WORD_LEN; c++){
+        const t = document.createElement("div");
+        t.className = "tile"; t.id = "tile-" + r + "-" + c;
+        rowEl.appendChild(t);
+      }
+      boardEl.appendChild(rowEl);
+    }
+  }
+
+  function buildKeyboard(){
+    kbEl.innerHTML = "";
+    KB_ROWS.forEach((letters, ri) => {
+      const rowEl = document.createElement("div");
+      rowEl.className = "kb-row";
+      if (ri === 2){
+        const enter = document.createElement("button");
+        enter.className = "key wide"; enter.textContent = "Enter";
+        enter.onclick = () => submitGuess();
+        rowEl.appendChild(enter);
+      }
+      for (const ch of letters){
+        const k = document.createElement("button");
+        k.className = "key"; k.textContent = ch; k.id = "key-" + ch;
+        k.onclick = () => pressLetter(ch);
+        rowEl.appendChild(k);
+      }
+      if (ri === 2){
+        const back = document.createElement("button");
+        back.className = "key wide"; back.textContent = "⌫";
+        back.onclick = () => deleteLetter();
+        rowEl.appendChild(back);
+      }
+      kbEl.appendChild(rowEl);
+    });
+  }
+
+  let toastTimer = null;
+  function toast(msg, ms){
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms || 1800);
+  }
+
+  function updateChainBar(){
+    if (gameOver){ chainBar.textContent = "Game over — start a new game!"; return; }
+    if (requiredStart === null){
+      chainBar.textContent = "First guess — any word!";
+      chainBar.classList.remove("free");
+    } else if (!hasWordStartingWith(requiredStart)){
+      chainBar.innerHTML = 'No word starts with <span class="req">' + requiredStart.toUpperCase() + '</span> — free guess!';
+      chainBar.classList.add("free");
+    } else {
+      chainBar.innerHTML = '⛓️ Next word must start with: <span class="req">' + requiredStart.toUpperCase() + '</span>';
+      chainBar.classList.remove("free");
+    }
+  }
+
+  function updateHintBtn(){
+    hintCountEl.textContent = hintsLeft;
+    hintBtn.disabled = gameOver || hintsLeft <= 0;
+  }
+
+  function tile(r, c){ return document.getElementById("tile-" + r + "-" + c); }
+
+  function firstEmpty(){
+    for (let c = 0; c < WORD_LEN; c++) if (!board[row][c]) return c;
+    return WORD_LEN;
+  }
+
+  function pressLetter(ch){
+    if (gameOver) return;
+    const c = firstEmpty();
+    if (c >= WORD_LEN) return;
+    board[row][c] = ch;
+    const t = tile(row, c);
+    t.textContent = ch;
+    t.classList.add("filled");
+    t.classList.remove("pop");
+    void t.offsetWidth; // restart pop animation
+    t.classList.add("pop");
+    col = firstEmpty();
+  }
+
+  function deleteLetter(){
+    if (gameOver) return;
+    // Remove the last non-locked letter in the current row.
+    for (let c = WORD_LEN - 1; c >= 0; c--){
+      if (!locked[row][c] && board[row][c]){
+        board[row][c] = "";
+        const t = tile(row, c);
+        t.textContent = "";
+        t.classList.remove("filled");
+        col = firstEmpty();
+        return;
+      }
+    }
+  }
+
+  function shakeRow(){
+    for (let c = 0; c < WORD_LEN; c++){
+      const t = tile(row, c);
+      t.classList.remove("shake"); void t.offsetWidth; t.classList.add("shake");
+    }
+  }
+
+  function submitGuess(){
+    if (gameOver) return;
+    const guess = board[row].join("");
+    if (col < WORD_LEN){ toast("Not enough letters"); shakeRow(); return; }
+    if (!VALID.has(guess)){ toast("Not in word list"); shakeRow(); return; }
+    if (requiredStart && guess[0] !== requiredStart && hasWordStartingWith(requiredStart)){
+      toast("⛓️ Must start with '" + requiredStart.toUpperCase() + "'!");
+      shakeRow(); return;
+    }
+    const colors = evaluateGuess(guess, answer);
+    revealed[row] = colors;
+    // Flip tiles one by one, then colour the keyboard.
+    for (let c = 0; c < WORD_LEN; c++){
+      const t = tile(row, c);
+      t.style.animationDelay = (c * 0.12) + "s";
+      t.classList.add("flip");
+      setTimeout(((tc, color, ch) => () => {
+        tc.classList.add(color);
+        const rank = {absent:0, present:1, correct:2};
+        if (!keyState[ch] || rank[color] > rank[keyState[ch]]){
+          keyState[ch] = color;
+          const k = document.getElementById("key-" + ch);
+          if (k) k.className = "key " + color;
+        }
+      })(t, colors[c], guess[c]), 300 + c * 120);
+    }
+    setTimeout(() => finishTurn(guess), 300 + WORD_LEN * 120 + 80);
+  }
+
+  function finishTurn(guess){
+    if (guess === answer){
+      gameOver = true;
+      stats.played++; stats.wins++; stats.streak++; stats.best = Math.max(stats.best, stats.streak);
+      saveStats(); renderStats(); updateHintBtn(); updateChainBar();
+      const msgs = ["Brilliant! 🎉","Genius! 🧠","Magnificent! ✨","Impressive! 👏","Phew! 😅","Got there! 🎯"];
+      showResult(true, msgs[Math.min(row, msgs.length - 1)]);
+      for (let c = 0; c < WORD_LEN; c++){
+        const t = tile(row, c);
+        t.style.animationDelay = (c * 0.09) + "s";
+        t.classList.add("win-bounce");
+      }
+      confetti();
+      return;
+    }
+    requiredStart = guess[WORD_LEN - 1];
+    row++; col = 0;
+    if (row >= MAX_ROWS){
+      gameOver = true;
+      stats.played++; stats.streak = 0;
+      saveStats(); renderStats(); updateHintBtn(); updateChainBar();
+      showResult(false, "Out of guesses!");
+      return;
+    }
+    updateChainBar();
+  }
+
+  function showResult(won, headline){
+    resultEl.innerHTML =
+      '<div class="big">' + headline + '</div>' +
+      (won
+        ? 'You cracked it in <b>' + (row + 1) + '</b> guess' + (row === 0 ? '' : 'es') + '!<br>'
+        : 'The word was:<br>') +
+      '<div class="answer">' + answer.toUpperCase() + '</div>' +
+      '<div style="margin-top:6px; color:#9a9a9e; font-size:13px;">' +
+      'Streak: ' + stats.streak + ' &nbsp;·&nbsp; Best: ' + stats.best +
+      ' &nbsp;·&nbsp; Win rate: ' + (stats.played ? Math.round(100 * stats.wins / stats.played) : 0) + '%</div>' +
+      '<button class="btn primary" style="margin-top:10px;" onclick="window.__cwNewGame()">↻ Play again</button>';
+    resultEl.classList.add("show");
+  }
+
+  function confetti(){
+    const box = document.getElementById("confetti");
+    const colors = ["#538d4e","#b59f3b","#f5c518","#e74c3c","#3498db","#9b59b6","#fff"];
+    for (let i = 0; i < 60; i++){
+      const p = document.createElement("div");
+      p.className = "confetti-piece";
+      p.style.left = Math.random() * 100 + "vw";
+      p.style.background = colors[Math.floor(Math.random() * colors.length)];
+      p.style.animationDuration = (1.6 + Math.random() * 1.8) + "s";
+      p.style.animationDelay = (Math.random() * 0.5) + "s";
+      p.style.transform = "rotate(" + Math.random() * 360 + "deg)";
+      box.appendChild(p);
+      setTimeout(() => p.remove(), 4200);
+    }
+  }
+
+  function useHint(){
+    if (gameOver || hintsLeft <= 0) return;
+    let target = firstEmpty();
+    if (target >= WORD_LEN){ toast("Row is full — submit your guess first!"); return; }
+    // Never let a hint trap the row: if the first empty slot is 0 and the
+    // chain rule needs a different starting letter, fill slot 1 instead so
+    // the player can still type the required starting letter into slot 0.
+    if (target === 0 && requiredStart && requiredStart !== answer[0]){
+      if (!board[row][1]){
+        target = 1;
+      } else {
+        toast("💡 The word starts with '" + answer[0].toUpperCase() +
+          "' — but the chain needs '" + requiredStart.toUpperCase() + "' first!");
+        return; // hint NOT consumed
+      }
+    }
+    board[row][target] = answer[target];
+    locked[row][target] = true;
+    const t = tile(row, target);
+    t.textContent = answer[target];
+    t.classList.add("filled", "locked");
+    col = firstEmpty();
+    hintsLeft--;
+    updateHintBtn();
+    toast("💡 Hint: slot " + (target + 1) + " is '" + answer[target].toUpperCase() + "'");
+  }
+
+  function newGame(){
+    prevAnswer = answer;
+    answer = pickAnswer(prevAnswer);
+    row = 0; col = 0; gameOver = false; hintsLeft = MAX_HINTS;
+    requiredStart = null;
+    for (const k in keyState) delete keyState[k];
+    resultEl.classList.remove("show");
+    resultEl.innerHTML = "";
+    buildBoard(); buildKeyboard();
+    updateChainBar(); updateHintBtn();
+  }
+  window.__cwNewGame = newGame;
+  // Debug/testing hook (reveals the answer; harmless in a single-player game).
+  window.__cwDebug = { getAnswer: () => answer, getState: () => ({row, col, gameOver, hintsLeft, requiredStart}) };
+
+  document.getElementById("btn-hint").addEventListener("click", useHint);
+  document.getElementById("btn-new").addEventListener("click", newGame);
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Enter") submitGuess();
+    else if (e.key === "Backspace") deleteLetter();
+    else if (/^[a-zA-Z]$/.test(e.key)) pressLetter(e.key.toLowerCase());
+  });
+
+  // Boot
+  answer = pickAnswer(null);
+  buildBoard(); buildKeyboard();
+  renderStats(); updateChainBar(); updateHintBtn();
+}
+</script>
+</body>
+</html>
